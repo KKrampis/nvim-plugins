@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Page-flip PDF viewer for the terminal (used by zotero-peek.nvim).
+
+Same idea as a `pdfview` shell function: pdftoppm renders each page to PNG,
+ImageMagick recolours it to a dark theme, and timg draws it in the terminal.
+Pages are rendered on demand (the page you look at first, the rest in the
+background) and cached, so reopening a paper is instant.
+
+Usage: zotero-peek-pdfview FILE.pdf [--dpi 300] [--bg '#1d2021'] [--fg '#d5c4a1']
+                            [--light] [--cache DIR] [--page N] [--timg-args '-pq -W -U']
+
+Keys: Space/Enter/Right/j/n = next, b/Left/k/p = back, g = first, G = last,
+      digits then Enter = go to page, r = redraw, q/Ctrl-C = quit.
+"""
+import argparse
+import hashlib
+import os
+import select
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import termios
+import threading
+import tty
+
+
+def parse():
+    ap = argparse.ArgumentParser(description="Page-flip PDF viewer (pdftoppm + magick + timg)")
+    ap.add_argument("file")
+    ap.add_argument("--dpi", type=int, default=300)
+    ap.add_argument("--bg", default="#1d2021")
+    ap.add_argument("--fg", default="#d5c4a1")
+    ap.add_argument("--light", action="store_true", help="keep original colours")
+    ap.add_argument("--cache", default=None, help="directory for rendered pages (default: temp dir)")
+    ap.add_argument("--page", type=int, default=1)
+    ap.add_argument("--timg-args", default="-W -U", help="extra timg arguments, e.g. '-pi -W -U'")
+    return ap.parse_args()
+
+
+def page_count(pdf):
+    try:
+        out = subprocess.run(["pdfinfo", pdf], capture_output=True, text=True, check=True).stdout
+        for line in out.splitlines():
+            if line.startswith("Pages:"):
+                return int(line.split()[1])
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        pass
+    return None
+
+
+def magick_cmd():
+    if shutil.which("magick"):
+        return ["magick"]
+    if shutil.which("convert"):
+        return ["convert"]
+    return None
+
+
+class Renderer:
+    def __init__(self, args, outdir):
+        self.args = args
+        self.outdir = outdir
+        self.magick = None if args.light else magick_cmd()
+        self.lock = threading.Lock()
+        self.locks = {}
+
+    def path(self, n):
+        return os.path.join(self.outdir, f"page-{n:05d}.png")
+
+    def render(self, n):
+        out = self.path(n)
+        with self.lock:
+            plock = self.locks.setdefault(n, threading.Lock())
+        with plock:
+            if os.path.exists(out):
+                return out
+            raw = os.path.join(self.outdir, f"raw-{n:05d}")
+            r = subprocess.run(["pdftoppm", "-png", "-r", str(self.args.dpi), "-f", str(n), "-l", str(n),
+                                "-singlefile", self.args.file, raw], capture_output=True)
+            if r.returncode != 0 or not os.path.exists(raw + ".png"):
+                return None
+            tmp = out + ".tmp.png"
+            if self.magick:
+                r = subprocess.run(self.magick + [raw + ".png", "-negate", "+level-colors",
+                                                  f"{self.args.bg},{self.args.fg}", tmp], capture_output=True)
+                os.remove(raw + ".png")
+                if r.returncode != 0:
+                    return None
+            else:
+                os.replace(raw + ".png", tmp)
+            os.replace(tmp, out)
+            return out
+
+    def prerender(self, total, start):
+        order = list(range(start, total + 1)) + list(range(1, start))
+        for n in order:
+            self.render(n)
+
+
+def main():
+    args = parse()
+    if not os.path.isfile(args.file):
+        print(f"not a file: {args.file}")
+        return 1
+    if not shutil.which("pdftoppm"):
+        print("pdftoppm not found: install poppler")
+        return 1
+    if not shutil.which("timg"):
+        print("timg not found: install timg")
+        return 1
+
+    st = os.stat(args.file)
+    tag = hashlib.sha1(f"{os.path.abspath(args.file)}|{st.st_mtime}|{st.st_size}|{args.dpi}|"
+                       f"{args.light}|{args.bg}|{args.fg}".encode()).hexdigest()[:16]
+    tmp = None
+    if args.cache:
+        outdir = os.path.join(args.cache, tag)
+        os.makedirs(outdir, exist_ok=True)
+    else:
+        tmp = tempfile.mkdtemp(prefix="pdfview-")
+        outdir = tmp
+
+    total = page_count(args.file) or 1
+    rend = Renderer(args, outdir)
+    i = max(1, min(args.page, total))
+    threading.Thread(target=rend.prerender, args=(total, i), daemon=True).start()
+
+    tty_fd = os.open("/dev/tty", os.O_RDWR)
+
+    # cbreak for the whole session: keys pressed while a page renders are not
+    # held back waiting for Enter, and output processing stays on for timg.
+    saved = termios.tcgetattr(tty_fd)
+    tty.setcbreak(tty_fd)
+    new = termios.tcgetattr(tty_fd)
+    new[3] &= ~(termios.ISIG | termios.ECHO)
+    termios.tcsetattr(tty_fd, termios.TCSANOW, new)
+
+    def getch():
+        ch = os.read(tty_fd, 1).decode("utf-8", errors="ignore")
+        if ch == "\x1b":
+            r, _, _ = select.select([tty_fd], [], [], 0.05)
+            if r:
+                ch += os.read(tty_fd, 2).decode("utf-8", errors="ignore")
+        return ch
+
+    timg = ["timg"] + shlex.split(args.timg_args)
+    name = os.path.basename(args.file)
+    typed = ""
+    try:
+        while True:
+            os.write(tty_fd, b"\x1b[H\x1b[2J\x1b[3J")
+            if not os.path.exists(rend.path(i)):
+                os.write(tty_fd, f"Rendering page {i}/{total} at {args.dpi} DPI...\r\n".encode())
+            page = rend.render(i)
+            os.write(tty_fd, b"\x1b[H\x1b[2J")
+            if page:
+                subprocess.run(timg + [page], stdin=subprocess.DEVNULL)
+            else:
+                os.write(tty_fd, f"Could not render page {i}.\r\n".encode())
+            os.write(tty_fd, f"\r\n{name}  page {i}/{total}  "
+                             f"[Space/→ next | b/← back | g/G first/last | N⏎ go to | q quit] {typed}".encode())
+            key = getch()
+            if key in ("q", "Q", "\x03"):
+                break
+            if key.isdigit():
+                typed += key
+                continue
+            if key in ("\r", "\n") and typed:
+                i = max(1, min(int(typed), total))
+                typed = ""
+                continue
+            typed = ""
+            if key in ("b", "B", "k", "p", "\x1b[D", "\x1b[A", "\x7f"):
+                i = max(1, i - 1)
+            elif key == "g":
+                i = 1
+            elif key == "G":
+                i = total
+            elif key in ("r", "\x0c"):
+                pass
+            elif key in (" ", "\r", "\n", "j", "n", "\x1b[C", "\x1b[B"):
+                i = min(total, i + 1)
+    finally:
+        os.write(tty_fd, b"\x1b[H\x1b[2J")
+        termios.tcsetattr(tty_fd, termios.TCSADRAIN, saved)
+        os.close(tty_fd)
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

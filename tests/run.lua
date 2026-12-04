@@ -5,6 +5,7 @@ local fixture = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ":h")
 local failures, passed = 0, 0
 
 local function check(name, cond, detail)
+  if vim.env.ZP_TRACE then io.stderr:write("check " .. name .. "\n") end
   if cond then
     passed = passed + 1
   else
@@ -147,6 +148,86 @@ check("e2e bib authors", t:find("Jane Doe, Richard Roe", 1, true), t)
 
 peek.show("missingkey", { force = true })
 check("e2e missing", preview_text():find("Not found", 1, true))
+
+-- PDF page view
+local pdf = require("zotero-peek.pdf")
+local popts = require("zotero-peek.config").options.pdf
+local cmd_pv = pdf.command("/x/a.pdf", "preview")
+check("pdf: pdfview cmd", cmd_pv[2]:match("bin/zotero%-peek%-pdfview$") and vim.tbl_contains(cmd_pv, "-pq -W -U"), cmd_pv)
+check("pdf: pane cmd autodetects", vim.tbl_contains(pdf.command("/x/a.pdf", "tmux"), "-W -U"))
+popts.viewer = "tdf"
+local cmd_tdf = pdf.command("/x/a.pdf", "preview")
+check("pdf: tdf cmd", table.concat(cmd_tdf, " ") == "tdf -w 1d2021 -b d5c4a1 /x/a.pdf", cmd_tdf)
+popts.viewer = { "sh", "-c", "echo VIEWER $0; sleep 30", "{file}" }
+
+local function term_text()
+  return pdf.state.buf and table.concat(vim.api.nvim_buf_get_lines(pdf.state.buf, 0, -1, false), "\n") or ""
+end
+vim.cmd("wincmd t")
+peek.show("vaswani2017attention", { force = true })
+peek.set_view("pdf")
+wait(3000, function()
+  return term_text():find("VIEWER", 1, true) ~= nil
+end)
+local uiw = require("zotero-peek.ui").state.win
+check("pdf: viewer runs in preview window", pdf.is_open() and vim.api.nvim_win_get_buf(uiw) == pdf.state.buf, term_text())
+check("pdf: right file", term_text():find("vaswani.pdf", 1, true), term_text())
+vim.cmd("stopinsert")
+vim.cmd("wincmd t")
+peek.show("alammar2018illustrated", { force = true })
+check("pdf: no pdf -> text", not pdf.is_open() and vim.api.nvim_win_get_buf(uiw) == require("zotero-peek.ui").buf())
+peek.show("vaswani2017attention", { force = true })
+check("pdf: follows cursor in pdf view", pdf.is_open())
+vim.cmd("wincmd t")
+peek.toggle_view()
+check("pdf: toggle back to text", not pdf.is_open() and vim.api.nvim_win_get_buf(uiw) == require("zotero-peek.ui").buf())
+
+-- bundled viewer inside Neovim's terminal (timg stubbed when not installed)
+if vim.fn.executable("timg") == 0 then
+  local stub = fixture .. "/.stubbin"
+  vim.fn.mkdir(stub, "p")
+  vim.fn.writefile({ "#!/bin/sh", 'echo "TIMG $*"' }, stub .. "/timg")
+  vim.fn.setfperm(stub .. "/timg", "rwxr-xr-x")
+  vim.env.PATH = stub .. ":" .. vim.env.PATH
+end
+popts.viewer, popts.dpi = "pdfview", 40
+peek.set_view("pdf")
+wait(8000, function()
+  return term_text():find("q quit", 1, true) ~= nil
+end)
+check("pdf: bundled pdfview shows page 1", term_text():find("page 1/2", 1, true), term_text())
+check("pdf: block mode inside nvim", vim.env.PATH:find(".stubbin", 1, true) == nil or term_text():find("TIMG -pq", 1, true), term_text())
+vim.api.nvim_chan_send(pdf.state.job, " ")
+wait(5000, function()
+  return term_text():find("page 2/2", 1, true) ~= nil and term_text():find("q quit", 1, true) ~= nil
+end)
+check("pdf: next page", term_text():find("page 2/2", 1, true), term_text())
+vim.api.nvim_chan_send(pdf.state.job, "q")
+wait(3000, function()
+  return not pdf.is_open()
+end)
+check("pdf: q quits and returns to text", not pdf.is_open())
+vim.cmd("stopinsert")
+vim.cmd("wincmd t")
+
+-- external pane launchers (stubbed)
+local stub2 = fixture .. "/.stubbin2"
+vim.fn.mkdir(stub2, "p")
+for _, prog in ipairs({ "tmux", "wezterm" }) do
+  vim.fn.writefile({ "#!/bin/sh", 'printf "%s\\n" "$0" "$@" > ' .. stub2 .. "/" .. prog .. ".log" }, stub2 .. "/" .. prog)
+  vim.fn.setfperm(stub2 .. "/" .. prog, "rwxr-xr-x")
+end
+vim.env.PATH = stub2 .. ":" .. vim.env.PATH
+for _, where in ipairs({ "tmux", "wezterm" }) do
+  popts.where = where
+  peek.set_view("pdf")
+  wait(3000, function()
+    return vim.fn.filereadable(stub2 .. "/" .. where .. ".log") == 1
+  end)
+  local log = table.concat(vim.fn.readfile(stub2 .. "/" .. where .. ".log"), " ")
+  check("pdf pane: " .. where, log:find("pdfview", 1, true) and log:find("vaswani.pdf", 1, true) and not pdf.is_open(), log)
+end
+popts.where = "preview"
 
 -- layouts
 for _, layout in ipairs({ "below", "float", "left", "right" }) do

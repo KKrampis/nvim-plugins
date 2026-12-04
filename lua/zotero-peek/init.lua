@@ -12,6 +12,7 @@ local state = {
   timer = nil,
   generation = 0,
   auto = true,
+  view = "text", -- "text" | "pdf"
 }
 
 local function ui()
@@ -79,6 +80,7 @@ function M.show(key, opts)
   end
   local lines, jobs = render.build(record)
   ui().set_lines(lines)
+  M._sync_pdf(opts)
   for marker, job in pairs(jobs) do
     job(function(result)
       if gen == state.generation then
@@ -90,6 +92,70 @@ end
 
 function M.close()
   ui().close()
+end
+
+local function pdf()
+  return require("zotero-peek.pdf")
+end
+
+local function in_nvim()
+  local w = config.options.pdf.where
+  return w == "preview" or w == "float" or w == "tab"
+end
+
+-- Keep the PDF view in step with the reference shown (pdf view, in-Neovim only).
+function M._sync_pdf(opts)
+  if state.view ~= "pdf" or not in_nvim() then
+    if pdf().is_open() then
+      pdf().close()
+    end
+    return
+  end
+  local file = pdf().pdf_of(state.record)
+  if not file then
+    if pdf().is_open() then
+      pdf().close()
+    end
+    return
+  end
+  if pdf().is_open() and pdf().state.file == file then
+    return
+  end
+  pdf().open(file, { focus = opts and opts.focus_pdf or false })
+end
+
+--- Switch the preview between extracted text and PDF pages.
+---@param view? "text"|"pdf"
+function M.set_view(view)
+  if view == "text" then
+    state.view = "text"
+    if pdf().is_open() then
+      pdf().close()
+    end
+    return
+  end
+  if not state.record then
+    M.show(nil, { force = true })
+  end
+  local file = pdf().pdf_of(state.record)
+  if not file then
+    return util.notify("no PDF attachment for this reference", vim.log.levels.WARN)
+  end
+  if in_nvim() then
+    state.view = "pdf"
+    ui().open()
+    pdf().open(file, { focus = true })
+  else
+    pdf().open(file) -- tmux / wezterm / kitty pane; the preview keeps the text
+  end
+end
+
+function M.toggle_view()
+  if pdf().is_open() then
+    M.set_view("text")
+  else
+    M.set_view("pdf")
+  end
 end
 
 function M.toggle()
@@ -234,6 +300,7 @@ end
 function M.setup(opts)
   config.setup(opts)
   state.auto = config.options.auto
+  state.view = config.options.pdf.view
   local group = vim.api.nvim_create_augroup("ZoteroPeek", { clear = true })
   local fts = vim.list_extend(vim.deepcopy(config.options.filetypes), config.options.pandoc_filetypes or {})
   vim.api.nvim_create_autocmd("FileType", {

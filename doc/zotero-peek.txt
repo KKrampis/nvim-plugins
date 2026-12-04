@@ -42,6 +42,12 @@ COMMANDS                                          *zotero-peek-commands*
 :ZoteroPeekLayout {layout}                             *:ZoteroPeekLayout*
     Move the preview: right, left, below, above or float.
 
+:ZoteroPeekView [text|pdf]                               *:ZoteroPeekView*
+    Show the extracted text or the PDF pages (no argument: toggle).
+
+:ZoteroPeekPdf                                            *:ZoteroPeekPdf*
+    Show the PDF pages with the configured viewer (`pdf.viewer`).
+
 :ZoteroPeekOpen                                          *:ZoteroPeekOpen*
     Open the PDF or attachment with the system viewer.
 
@@ -52,6 +58,7 @@ COMMANDS                                          *zotero-peek-commands*
 MAPPINGS                                          *zotero-peek-mappings*
 
 In the preview window:
+    p     toggle text / PDF pages
     q     close
     o     open the attachment
     z     select the item in Zotero

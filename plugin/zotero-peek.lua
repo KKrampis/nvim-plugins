@@ -67,3 +67,21 @@ end, { desc = "Re-read the Zotero database" })
 cmd("ZoteroPeekOpen", function()
   peek().open_attachment()
 end, { desc = "Open the PDF / attachment of the shown reference" })
+
+cmd("ZoteroPeekView", function(o)
+  if o.args == "" then
+    peek().toggle_view()
+  else
+    peek().set_view(o.args)
+  end
+end, {
+  nargs = "?",
+  complete = function()
+    return { "text", "pdf" }
+  end,
+  desc = "Show the extracted text or the PDF pages",
+})
+
+cmd("ZoteroPeekPdf", function()
+  peek().set_view("pdf")
+end, { desc = "Show the PDF pages of the reference" })

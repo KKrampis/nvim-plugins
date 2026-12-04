@@ -85,6 +85,33 @@ M.defaults = {
     page_markers = false,
   },
 
+  -- Page view: the PDF itself instead of the extracted text.
+  pdf = {
+    -- What the preview shows first: "text" or "pdf". Toggle with keymaps.toggle_pdf
+    -- or :ZoteroPeekView.
+    view = "text",
+    -- "pdfview": bundled page flipper (pdftoppm -> magick dark recolor -> timg).
+    -- "tdf": the tdf TUI viewer. Or an argv list with "{file}", e.g.
+    -- { "zathura", "{file}" }, or a function(file, where) returning an argv list.
+    viewer = "pdfview",
+    -- Where it runs. Inside Neovim: "preview" (in the preview window),
+    -- "float" or "tab". Neovim's terminal cannot show real images, so pages
+    -- are drawn with Unicode blocks there. For full-resolution images, use a
+    -- pane of the outer terminal: "tmux", "wezterm" or "kitty" (or an argv
+    -- prefix list such as { "ghostty", "-e" }).
+    where = "preview",
+    split = "right", -- tmux / wezterm pane direction: "right" | "below"
+    dark = true, -- recolor pages (pdfview) / pass -w/-b (tdf)
+    bg = "#1d2021",
+    fg = "#d5c4a1",
+    dpi = 300,
+    timg_args = nil, -- nil: "-pq -W -U" inside Neovim, "-W -U" (autodetect) in a pane
+    tdf_args = {},
+    python = "python3",
+    focus = false, -- "preview": move into the viewer when it opens
+    float = { width = 0.9, height = 0.9 },
+  },
+
   -- HTML (snapshots, notes, abstracts) -> Markdown. "auto" uses pandoc when it
   -- is installed and a built-in converter otherwise. false = always built-in.
   pandoc = "auto",
@@ -102,6 +129,7 @@ M.defaults = {
     open_in_zotero = "z",
     open_doi = "gx",
     refresh = "R",
+    toggle_pdf = "p",
   },
 }
 
@@ -113,6 +141,13 @@ function M.setup(opts)
   for _, k in ipairs({ "filetypes", "pandoc_filetypes", "sections", "bib_files" }) do
     if opts and opts[k] then
       M.options[k] = opts[k]
+    end
+  end
+  if opts and opts.pdf then
+    for _, k in ipairs({ "viewer", "where", "tdf_args" }) do
+      if opts.pdf[k] ~= nil then
+        M.options.pdf[k] = opts.pdf[k]
+      end
     end
   end
   if opts and opts.fulltext and opts.fulltext.sources then

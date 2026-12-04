@@ -40,6 +40,7 @@ function M.buf()
   map(km.open_attachment, peek.open_attachment, "Open attachment")
   map(km.open_in_zotero, peek.open_in_zotero, "Select item in Zotero")
   map(km.open_doi, peek.open_doi, "Open DOI / URL")
+  map(km.toggle_pdf, peek.toggle_view, "Toggle text / PDF pages")
   map(km.refresh, function()
     peek.refresh(true)
   end, "Reload Zotero database and preview")
@@ -116,6 +117,10 @@ function M.open()
 end
 
 function M.close()
+  local pdf = package.loaded["zotero-peek.pdf"]
+  if pdf and pdf.is_open() then
+    pdf.close()
+  end
   if M.is_open() then
     -- never close the last window
     if #vim.api.nvim_tabpage_list_wins(0) > 1 or state.layout == "float" then
