@@ -109,7 +109,7 @@ later(function()
   })
   require("zotero-peek").setup({
     window = { layout = "right" },
-    pdf = { viewer = "pdfview" },   -- or "tdf"
+    pdf = { viewer = "pdfview" },   -- or "tdf"; opens in an iTerm2 split when in iTerm2
   })
   vim.keymap.set("n", "<leader>zp", "<cmd>ZoteroPeekToggle<cr>", { desc = "Zotero preview" })
   vim.keymap.set("n", "<leader>zP", "<cmd>ZoteroPeekView<cr>", { desc = "Zotero text/PDF" })
@@ -217,9 +217,23 @@ page layout but text is not sharp. tdf needs an image protocol and may not draw
 anything there.
 
 For full-resolution pages, run the viewer in a pane of your real terminal
-instead. The preview keeps showing the text and the PDF opens next to Neovim:
+instead. The preview keeps showing the text and the PDF opens next to Neovim.
+
+**iTerm2 (automatic):** when Neovim runs in iTerm2 (`TERM_PROGRAM=iTerm.app`, or
+`LC_TERMINAL=iTerm2` through tmux/ssh), the default `where = "auto"` opens the
+viewer in a new **iTerm2 split pane** to the right of Neovim, using AppleScript
+(`bin/iterm2-split.applescript`). timg draws with iTerm2's inline image protocol
+(`-pi`), so pages are sharp. Pressing `p` again for another paper replaces that
+pane instead of stacking new ones, and quitting the viewer with `q` closes it.
+Switch panes with `Cmd-]` / `Cmd-[`. The first time, macOS asks to allow
+Neovim's terminal to control iTerm2 (System Settings → Privacy & Security →
+Automation). Set `pdf.split = "below"` for a pane underneath.
+
+Other terminals:
 
 ```lua
+pdf = { where = "iterm2" }    -- force the iTerm2 pane
+pdf = { where = "preview" }   -- force the in-Neovim (block character) view
 pdf = { where = "tmux" }      -- tmux split-window (tmux ≥ 3.4 with sixel, or allow-passthrough)
 pdf = { where = "wezterm" }   -- wezterm cli split-pane (WezTerm draws iTerm2/kitty images)
 pdf = { where = "kitty" }     -- kitty @ launch (needs allow_remote_control in kitty.conf)
@@ -235,12 +249,13 @@ In a pane, timg picks the best protocol itself. To force one as in your
 pdf = {
   view = "text",          -- what the preview shows first: "text" | "pdf"
   viewer = "pdfview",     -- "pdfview" | "tdf" | { "zathura", "{file}" } | function(file, where) -> argv
-  where = "preview",      -- "preview" | "float" | "tab" | "tmux" | "wezterm" | "kitty" | { launcher... }
-  split = "right",        -- tmux / wezterm pane direction: "right" | "below"
+  where = "auto",         -- "auto" (iTerm2 pane in iTerm2, else preview) | "iterm2" | "preview"
+                          -- | "float" | "tab" | "tmux" | "wezterm" | "kitty" | { launcher... }
+  split = "right",        -- iTerm2 / tmux / wezterm pane direction: "right" | "below"
   dark = true,            -- recolor (pdfview) / -w -b colors (tdf)
   bg = "#1d2021", fg = "#d5c4a1",
   dpi = 300,
-  timg_args = nil,        -- nil: "-pq -W -U" inside Neovim, "-W -U" in a pane
+  timg_args = nil,        -- nil: "-pi -W -U" in iTerm2, "-pq -W -U" inside Neovim, "-W -U" otherwise
   tdf_args = {},
   focus = false,          -- "preview": jump into the viewer when it opens on hover
   float = { width = 0.9, height = 0.9 },
@@ -292,7 +307,7 @@ require("zotero-peek").setup({
   treesitter = true,
   render_markdown = true,
 
-  pdf = { view = "text", viewer = "pdfview", where = "preview" },  -- see "PDF page view"
+  pdf = { view = "text", viewer = "pdfview", where = "auto" },  -- see "PDF page view"
 
   keymaps = { close = "q", open_attachment = "o", open_in_zotero = "z", open_doi = "gx",
               refresh = "R", toggle_pdf = "p" },

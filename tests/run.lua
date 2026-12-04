@@ -227,6 +227,32 @@ for _, where in ipairs({ "tmux", "wezterm" }) do
   local log = table.concat(vim.fn.readfile(stub2 .. "/" .. where .. ".log"), " ")
   check("pdf pane: " .. where, log:find("pdfview", 1, true) and log:find("vaswani.pdf", 1, true) and not pdf.is_open(), log)
 end
+-- iTerm2: auto-detected, split pane via osascript, previous pane replaced
+vim.fn.writefile({
+  "#!/bin/sh",
+  'n=$(cat ' .. stub2 .. '/n 2>/dev/null || echo 0); n=$((n+1)); echo $n > ' .. stub2 .. '/n',
+  'printf "%s\\n" "$@" > ' .. stub2 .. '/osascript.$n.log',
+  'echo PANE-$n',
+}, stub2 .. "/osascript")
+vim.fn.setfperm(stub2 .. "/osascript", "rwxr-xr-x")
+vim.fn.delete(stub2 .. "/n")
+vim.env.TERM_PROGRAM, vim.env.ITERM_SESSION_ID = "iTerm.app", "w0t0p0:NVIM-UUID"
+popts.where = "auto"
+check("iterm2: auto-detected", pdf.where() == "iterm2")
+for n = 1, 2 do
+  peek.set_view("pdf")
+  wait(3000, function()
+    return pdf.state.iterm_pane == "PANE-" .. n
+  end)
+end
+local l1 = vim.fn.readfile(stub2 .. "/osascript.1.log")
+local l2 = vim.fn.readfile(stub2 .. "/osascript.2.log")
+check("iterm2: script + exec line", l1[1]:match("iterm2%-split%.applescript$") and l1[2]:find(" exec 'python3'", 1, true) and l1[2]:find("-pi -W -U", 1, true), l1)
+check("iterm2: targets nvim session", l1[3] == "NVIM-UUID" and l1[4] == "vertically" and (l1[5] or "") == "", l1)
+check("iterm2: replaces previous pane", l2[5] == "PANE-1", l2)
+check("iterm2: text stays in preview", not pdf.is_open())
+vim.env.TERM_PROGRAM, vim.env.ITERM_SESSION_ID = nil, nil
+check("auto outside iTerm2 = preview", pdf.where() == "preview")
 popts.where = "preview"
 
 -- layouts

@@ -99,7 +99,7 @@ local function pdf()
 end
 
 local function in_nvim()
-  local w = config.options.pdf.where
+  local w = require("zotero-peek.pdf").where()
   return w == "preview" or w == "float" or w == "tab"
 end
 

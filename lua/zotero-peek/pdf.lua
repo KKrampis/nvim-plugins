@@ -15,6 +15,21 @@ local function script_path()
   return root .. "/bin/zotero-peek-pdfview"
 end
 
+--- iTerm2 (also through tmux/ssh, which keep LC_TERMINAL) with osascript available.
+function M.in_iterm2()
+  return (vim.env.TERM_PROGRAM == "iTerm.app" or vim.env.LC_TERMINAL == "iTerm2")
+    and vim.fn.executable("osascript") == 1
+end
+
+--- The effective `where`: nil means iTerm2 pane when running in iTerm2, else the preview window.
+function M.where()
+  local w = config.options.pdf.where
+  if w == nil or w == "auto" then
+    return M.in_iterm2() and "iterm2" or "preview"
+  end
+  return w
+end
+
 local function inside_nvim(where)
   return where == "preview" or where == "float" or where == "tab"
 end
@@ -46,7 +61,13 @@ function M.command(file, where)
   if not timg_args then
     -- Neovim's built-in terminal has no image protocol: use Unicode blocks there,
     -- and let timg detect kitty/iTerm2/sixel in a real terminal pane.
-    timg_args = inside_nvim(where) and "-pq -W -U" or "-W -U"
+    if inside_nvim(where) then
+      timg_args = "-pq -W -U"
+    elseif where == "iterm2" then
+      timg_args = "-pi -W -U" -- iTerm2 inline images, as in the pdfview shell function
+    else
+      timg_args = "-W -U"
+    end
   end
   local cmd = { p.python or "python3", script_path(), file, "--dpi", tostring(p.dpi), "--timg-args", timg_args }
   vim.list_extend(cmd, { "--cache", config.options.cache_dir .. "/pages", "--bg", "#" .. bg, "--fg", "#" .. fg })
@@ -101,6 +122,28 @@ end
 local function external(cmd, where)
   local p = config.options.pdf
   local launch
+  if where == "iterm2" then
+    local root = vim.fn.fnamemodify(script_path(), ":h")
+    -- leading space: keep it out of shell history; exec: the pane closes when the viewer quits
+    local line = " exec " .. table.concat(vim.tbl_map(vim.fn.shellescape, cmd), " ")
+    local sid = (vim.env.ITERM_SESSION_ID or ""):match(":(.+)$") or ""
+    local argv = {
+      "osascript",
+      root .. "/iterm2-split.applescript",
+      line,
+      sid,
+      p.split == "below" and "horizontally" or "vertically",
+      state.iterm_pane or "",
+    }
+    util.run(argv, nil, function(ok, out, err)
+      if ok then
+        state.iterm_pane = vim.trim(out)
+      else
+        util.notify("could not open an iTerm2 pane: " .. vim.trim(err), vim.log.levels.ERROR)
+      end
+    end)
+    return
+  end
   if where == "tmux" then
     launch = { "tmux", "split-window", p.split == "below" and "-v" or "-h", "-l", p.pane_size or "50%", "--" }
   elseif where == "wezterm" then
@@ -132,7 +175,7 @@ end
 function M.open(file, opts)
   opts = opts or {}
   local p = config.options.pdf
-  local where = p.where
+  local where = M.where()
   local cmd = M.command(file, where)
   if not util.executable(cmd[1]) then
     return util.notify(cmd[1] .. " not found", vim.log.levels.ERROR)

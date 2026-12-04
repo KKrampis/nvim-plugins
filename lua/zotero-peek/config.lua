@@ -99,8 +99,11 @@ M.defaults = {
     -- are drawn with Unicode blocks there. For full-resolution images, use a
     -- pane of the outer terminal: "tmux", "wezterm" or "kitty" (or an argv
     -- prefix list such as { "ghostty", "-e" }).
-    where = "preview",
-    split = "right", -- tmux / wezterm pane direction: "right" | "below"
+    -- "auto" (default): an iTerm2 split pane when Neovim runs in iTerm2
+    -- (sharp pages via iTerm2's image protocol), otherwise "preview". Also
+    -- "iterm2" explicitly.
+    where = "auto",
+    split = "right", -- iTerm2 / tmux / wezterm pane direction: "right" | "below"
     dark = true, -- recolor pages (pdfview) / pass -w/-b (tdf)
     bg = "#1d2021",
     fg = "#d5c4a1",
