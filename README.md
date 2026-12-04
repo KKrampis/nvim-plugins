@@ -62,13 +62,15 @@ or a `Citation Key: …` line in an item's *Extra* field.
 
 ## Installation
 
-The repository is `KKrampis/zotero-peek.nvim` on GitHub.
+The repository is [`KKrampis/nvim-plugins`](https://github.com/KKrampis/nvim-plugins) on GitHub. The Lua module is `zotero-peek`.
 
 ### lazy.nvim
 
 ```lua
 {
-  "KKrampis/zotero-peek.nvim",
+  "KKrampis/nvim-plugins",
+  name = "zotero-peek.nvim",
+  main = "zotero-peek",
   ft = { "tex", "plaintex", "markdown", "quarto" },
   dependencies = {
     -- optional, for nicer rendering of the preview
@@ -89,7 +91,8 @@ The repository is `KKrampis/zotero-peek.nvim` on GitHub.
 
 ```lua
 use {
-  "KKrampis/zotero-peek.nvim",
+  "KKrampis/nvim-plugins",
+  as = "zotero-peek.nvim",
   requires = { "MeanderingProgrammer/render-markdown.nvim" }, -- optional
   config = function()
     require("zotero-peek").setup({ window = { layout = "below" } })
@@ -100,7 +103,7 @@ use {
 ### vim-plug
 
 ```vim
-Plug 'KKrampis/zotero-peek.nvim'
+Plug 'KKrampis/nvim-plugins'
 " after plug#end():
 lua require("zotero-peek").setup()
 ```
@@ -111,11 +114,11 @@ Neovim loads everything under `pack/*/start/` in its data directory at startup.
 
 ```sh
 # Linux / macOS
-git clone https://github.com/KKrampis/zotero-peek.nvim \
+git clone https://github.com/KKrampis/nvim-plugins \
   ~/.local/share/nvim/site/pack/plugins/start/zotero-peek.nvim
 
 # Windows (PowerShell)
-git clone https://github.com/KKrampis/zotero-peek.nvim `
+git clone https://github.com/KKrampis/nvim-plugins `
   "$env:LOCALAPPDATA\nvim-data\site\pack\plugins\start\zotero-peek.nvim"
 ```
 
